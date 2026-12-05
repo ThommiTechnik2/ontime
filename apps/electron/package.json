@@ -73,6 +73,18 @@
       },
       "artifactName": "ontime-linux-${arch}.AppImage"
     },
+    "rpm": {
+      "artifactName": "ontime-almalinux-x86_64.rpm",
+      "depends": [
+        "gtk3",
+        "libnotify",
+        "nss",
+        "libXtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "libuuid"
+      ]
+    },
     "files": [
       "**/*",
       "src/assets/",

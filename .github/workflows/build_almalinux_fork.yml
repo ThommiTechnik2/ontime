@@ -1,0 +1,93 @@
+# Builds an RPM package of this fork for AlmaLinux / RHEL (EL9, EL10), x86_64.
+# The RPM is built on Ubuntu with electron-builder and then installed in an
+# AlmaLinux 10 container to check that all dependencies resolve.
+# The RPM is attached to the workflow run as an artifact.
+#   sudo dnf install ./ontime-almalinux-x86_64.rpm
+name: AlmaLinux build (fork)
+
+on:
+  push:
+    branches: [master, feature/obs-output]
+  workflow_dispatch:
+
+concurrency:
+  group: almalinux-fork-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build_rpm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Get pnpm store directory
+        run: echo "PNPM_STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.PNPM_STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      # electron-builder needs rpmbuild to create the package
+      - name: Install rpm tooling
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build client and server
+        run: pnpm build
+
+      - name: Electron - Build RPM
+        working-directory: apps/electron
+        run: pnpm exec electron-builder --publish=never --linux rpm --x64
+
+      - name: Short commit id
+        run: echo "SHORT_SHA=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
+
+      - name: Upload AlmaLinux build
+        uses: actions/upload-artifact@v6
+        with:
+          name: ontime-almalinux-${{ github.ref_name == 'master' && 'master' || 'obs-output' }}-${{ env.SHORT_SHA }}
+          path: ./apps/electron/dist/ontime-almalinux-x86_64.rpm
+          retention-days: 14
+
+  # installs the package on a real AlmaLinux 10 to catch missing dependencies
+  test_install:
+    needs: build_rpm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: almalinux:10
+
+    steps:
+      - name: Download RPM
+        uses: actions/download-artifact@v7
+        with:
+          pattern: ontime-almalinux-*
+          merge-multiple: true
+
+      - name: Install RPM
+        run: dnf install -y ./ontime-almalinux-x86_64.rpm
+
+      - name: Check installation
+        run: |
+          rpm -qip ./ontime-almalinux-x86_64.rpm
+          BIN=$(rpm -qlp ./ontime-almalinux-x86_64.rpm | grep -E '^/opt/[^/]+/ontime[^/]*$' | head -n1)
+          echo "Executable: $BIN"
+          test -x "$BIN"
+          if ldd "$BIN" | grep 'not found'; then
+            echo "::error::Missing shared libraries on AlmaLinux 10"
+            exit 1
+          fi
