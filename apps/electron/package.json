@@ -75,6 +75,7 @@
     },
     "rpm": {
       "artifactName": "ontime-almalinux-x86_64.rpm",
+      "maintainer": "ThommiTechnik2 (fork of cpvalente/ontime)",
       "depends": [
         "gtk3",
         "libnotify",
