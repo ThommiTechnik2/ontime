@@ -3,10 +3,8 @@ import { makeTeleprompterLayout } from 'ontime-utils';
 
 import {
   composeFlip,
-  createScrollBatcher,
-  easeTowards,
   filterToLoadedEvent,
-  rowInShown,
+  rowInLayout,
   toTeleprompterPayload,
   wheelToLines,
 } from '../teleprompter.utils';
@@ -39,63 +37,6 @@ describe('filterToLoadedEvent()', () => {
   });
 });
 
-describe('easeTowards()', () => {
-  test('follows small moves exactly, as playback makes', () => {
-    expect(easeTowards(10, 10.2, 1 / 60)).toBe(10.2);
-  });
-
-  test('animates a jump, at the same pace at any framerate', () => {
-    let atSixty = 0;
-    for (let i = 0; i < 30; i++) atSixty = easeTowards(atSixty, 100, 1 / 60);
-    let atThirty = 0;
-    for (let i = 0; i < 15; i++) atThirty = easeTowards(atThirty, 100, 1 / 30);
-
-    expect(atSixty).toBeGreaterThan(0);
-    expect(atSixty).toBeLessThan(100);
-    expect(atSixty).toBeCloseTo(atThirty, 3);
-  });
-});
-
-describe('createScrollBatcher()', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  test('sends a single step straight away', () => {
-    const send = vi.fn<(lines: number) => void>();
-    createScrollBatcher(send).add(1);
-    expect(send).toHaveBeenCalledExactlyOnceWith(1);
-  });
-
-  test('groups a fast spin into one command per interval', () => {
-    const send = vi.fn<(lines: number) => void>();
-    const batcher = createScrollBatcher(send, 100);
-    for (let i = 0; i < 30; i++) {
-      batcher.add(1);
-      vi.advanceTimersByTime(10);
-    }
-    vi.advanceTimersByTime(200);
-
-    expect(send.mock.calls.length).toBeLessThanOrEqual(5);
-    expect(send.mock.calls.reduce((total, [lines]) => total + lines, 0)).toBe(30);
-  });
-
-  test('flush sends the waiting lines at once, and never sends them again', () => {
-    const send = vi.fn<(lines: number) => void>();
-    const batcher = createScrollBatcher(send, 100);
-    batcher.add(1);
-    batcher.add(2);
-    batcher.flush();
-    vi.advanceTimersByTime(200);
-
-    expect(send.mock.calls).toEqual([[1], [2]]);
-  });
-});
-
 describe('wheelToLines()', () => {
   test.each([
     ['pixels', 120, 0, 2],
@@ -121,14 +62,19 @@ describe('toTeleprompterPayload()', () => {
   });
 });
 
-describe('rowInShown()', () => {
+describe('rowInLayout()', () => {
   // each event is one row: a, b, c
   const script = makeTeleprompterLayout([makeEvent('a'), makeEvent('b'), makeEvent('c')]);
 
   test('places a row of the script in a screen showing only some events', () => {
     const onlyB = makeTeleprompterLayout([makeEvent('b')]);
-    expect(rowInShown(1.5, script, onlyB)).toBe(0.5);
-    expect(rowInShown(2.5, script, onlyB)).toBeNull();
-    expect(rowInShown(2.5, script, script)).toBe(2.5);
+    expect(rowInLayout(1.5, script, onlyB)).toBe(0.5);
+    expect(rowInLayout(2.5, script, onlyB)).toBeNull();
+    expect(rowInLayout(2.5, script, script)).toBe(2.5);
+  });
+
+  test('places a row of a screen showing only some events back in the script', () => {
+    const onlyB = makeTeleprompterLayout([makeEvent('b')]);
+    expect(rowInLayout(0.5, onlyB, script)).toBe(1.5);
   });
 });
